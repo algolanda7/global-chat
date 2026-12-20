@@ -17,7 +17,19 @@ export default {
     const url = new URL(request.url)
 
     if (url.pathname === '/api/translate') {
-      if (request.method !== 'POST') return json({ error: 'method' }, 405)
+      if (request.method !== 'POST') {
+        if (url.searchParams.get('test') === '1') {
+          try {
+            const out = await env.AI.run('@cf/meta/m2m100-1.2b', {
+              text: 'Hello, how are you?', source_lang: 'en', target_lang: 'ar',
+            })
+            return json({ ok: true, out })
+          } catch (e) {
+            return json({ ok: false, error: String((e && e.message) || e) }, 500)
+          }
+        }
+        return json({ error: 'method' }, 405)
+      }
       if (!(await isSignedIn(request, env))) return json({ error: 'auth' }, 401)
 
       let body
@@ -33,7 +45,7 @@ export default {
         })
         return json({ text: out.translated_text })
       } catch (e) {
-        return json({ error: 'translate_failed' }, 502)
+        return json({ error: 'translate_failed', detail: String((e && e.message) || e) }, 502)
       }
     }
 
