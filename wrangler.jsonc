@@ -1,0 +1,16 @@
+{
+  "name": "global-chat",
+  "main": "worker.js",
+  "compatibility_date": "2025-01-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "ai": { "binding": "AI" },
+  "vars": {
+    "SUPABASE_URL": "https://myhwfsfpbhhtfyydxqdp.supabase.co",
+    "SUPABASE_KEY": "sb_publishable_FNXfep0mF88Wvb4qzlr_zA_HHaGaNEf"
+  }
+}
