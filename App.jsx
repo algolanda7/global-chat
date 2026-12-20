@@ -13,12 +13,6 @@ const COUNTRY_CODES = [
   'MY','SG','TH','VN','PH','CN','JP','KR','TW','HK','AU','NZ','ZA','NG','KE','GH','ET','TZ','UG','IR','AF','AZ',
   'KZ','UZ','GE','AM','IL',
 ]
-const INTERESTS = [
-  { id: 'gaming', label: 'Gaming', icon: '🎮' },
-  { id: 'tech', label: 'Tech', icon: '💻' },
-  { id: 'culture', label: 'Culture', icon: '🎭' },
-  { id: 'languages', label: 'Learning languages', icon: '🗣️' },
-]
 const REPORT_REASONS = ['Spam or ads', 'Harassment or hate', 'Sexual content', 'Seems under 18', 'Something else']
 
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
@@ -50,7 +44,7 @@ export default function App() {
   const [screen, setScreen] = useState('home')
   const [lang, setLang] = useState(defaults.l)
   const [country, setCountry] = useState(defaults.c)
-  const [interests, setInterests] = useState([])
+  const [interests] = useState([])
   const [adult, setAdult] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -66,6 +60,7 @@ export default function App() {
   const seen = useRef(false)
   const lastSent = useRef(0)
   const bottom = useRef(null)
+  const taRef = useRef(null)
 
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, partnerLeft])
 
@@ -123,13 +118,22 @@ export default function App() {
       setMe(user.id)
       const { data: open } = await supabase.from('rooms').select('id').is('ended_at', null)
       for (const r of open || []) await supabase.rpc('end_room', { p_room: r.id })
+      let fails = 0
       while (mine === token.current) {
         const { data, error: err } = await supabase.rpc('find_match', {
           p_language: lang, p_country: country, p_interests: interests,
         })
-        if (err) throw err
+        if (err) {
+          if (String(err.message).includes('fetch') && fails < 10) {
+            fails++
+            await sleep(2000)
+            continue
+          }
+          throw err
+        }
+        fails = 0
         if (data) { await enterRoom(data, user.id); return }
-        await sleep(3000)
+        await sleep(1500)
       }
     } catch (e) {
       console.error(e)
@@ -176,11 +180,9 @@ export default function App() {
     const id = crypto.randomUUID()
     setMessages((m) => [...m, { id, mine: true, text, lang }])
     setDraft('')
+    if (taRef.current) taRef.current.style.height = 'auto'
     await chRef.current.send({ type: 'broadcast', event: 'msg', payload: { id, text, lang } })
   }
-
-  const toggleInterest = (id) =>
-    setInterests((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]))
 
   if (!supabase) {
     return (
@@ -237,7 +239,7 @@ export default function App() {
           </p>
           {messages.map((m) => (
             <div key={m.id} className={m.mine ? 'flex justify-end' : 'flex justify-start'}>
-              <p className={'max-w-[80%] break-words rounded-2xl px-4 py-2 ' + (m.mine ? 'rounded-br-sm bg-royal text-white' : 'rounded-bl-sm bg-white text-ink shadow-sm')}>
+              <p className={'max-w-[80%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2 ' + (m.mine ? 'rounded-br-sm bg-royal text-white' : 'rounded-bl-sm bg-white text-ink shadow-sm')}>
                 {m.text}
               </p>
             </div>
@@ -251,15 +253,24 @@ export default function App() {
           <div ref={bottom} />
         </div>
 
-        <form onSubmit={send} className="flex gap-2 border-t border-ink/10 bg-white p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
-          <input
+        <form onSubmit={send} className="flex items-end gap-2 border-t border-ink/10 bg-white p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
+          <textarea
+            ref={taRef}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            rows={1}
+            onChange={(e) => {
+              setDraft(e.target.value)
+              e.target.style.height = 'auto'
+              e.target.style.height = Math.min(e.target.scrollHeight, 128) + 'px'
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(e) }
+            }}
             maxLength={500}
             disabled={partnerLeft}
             placeholder="Write in your own language"
             aria-label="Message"
-            className="min-w-0 flex-1 rounded-full border border-ink/20 px-4 py-3 outline-none focus:border-royal"
+            className="min-w-0 flex-1 resize-none rounded-2xl border border-ink/20 px-4 py-3 outline-none focus:border-royal"
           />
           <button disabled={!draft.trim() || partnerLeft} className="rounded-full bg-royal px-6 py-3 font-bold text-white disabled:opacity-40">
             Send
@@ -324,23 +335,6 @@ export default function App() {
             {COUNTRIES.map((c) => <option key={c} value={c}>{countryName(c)}</option>)}
           </select>
         </label>
-
-        <fieldset className="mt-4">
-          <legend className="text-sm font-medium">Interests (optional)</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {INTERESTS.map((i) => (
-              <button
-                type="button"
-                key={i.id}
-                aria-pressed={interests.includes(i.id)}
-                onClick={() => toggleInterest(i.id)}
-                className={'rounded-full border px-4 py-2 text-sm ' + (interests.includes(i.id) ? 'border-ink bg-ink text-white' : 'border-ink/20 hover:border-ink')}
-              >
-                {i.icon} {i.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
 
         <label className="mt-5 flex items-start gap-3 text-sm">
           <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} className="mt-1 h-5 w-5 accent-royal" />
