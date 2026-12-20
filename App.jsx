@@ -33,6 +33,52 @@ const GREETINGS = [
   { text: '¡Hola!', code: 'MX', rot: 'rotate-3', shift: 'ml-14' },
 ]
 
+function Bubble({ m }) {
+  const [orig, setOrig] = useState(false)
+  if (m.mine) {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[80%]">
+          <p className="whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-royal px-4 py-2 text-white">{m.text}</p>
+          {m.translated && (
+            <p className="mt-1 whitespace-pre-wrap break-words px-2 text-right text-xs text-ink/50">Sent as: {m.translated}</p>
+          )}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="flex justify-start">
+      <div className="max-w-[80%]">
+        <p className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-white px-4 py-2 text-ink shadow-sm">{m.translated || m.text}</p>
+        {m.translated && (
+          <button onClick={() => setOrig((o) => !o)} className="mt-1 px-2 text-xs text-royal underline">
+            {orig ? 'Hide original' : 'Show original'}
+          </button>
+        )}
+        {orig && <p className="mt-1 whitespace-pre-wrap break-words px-2 text-xs text-ink/60">{m.text}</p>}
+      </div>
+    </div>
+  )
+}
+
+async function translate(text, from, to) {
+  if (!from || !to || from === to) return null
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    const r = await fetch('/api/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ text, from, to }),
+    })
+    if (!r.ok) return null
+    const j = await r.json()
+    return typeof j.text === 'string' ? j.text.slice(0, 1000) : null
+  } catch {
+    return null
+  }
+}
+
 export default function App() {
   const defaults = useMemo(() => {
     const parts = (navigator.language || 'en').split('-')
@@ -70,7 +116,12 @@ export default function App() {
     seen.current = false
     const ch = supabase.channel('room:' + room.id, { config: { presence: { key: me } } })
     ch.on('broadcast', { event: 'msg' }, ({ payload }) => {
-      setMessages((m) => [...m, { id: payload.id, mine: false, text: String(payload.text || '').slice(0, 500), lang: payload.lang }])
+      setMessages((m) => [...m, {
+        id: payload.id,
+        mine: false,
+        text: String(payload.text || '').slice(0, 500),
+        translated: payload.translated ? String(payload.translated).slice(0, 1000) : null,
+      }])
     })
       .on('broadcast', { event: 'leave' }, () => setPartnerLeft(true))
       .on('presence', { event: 'sync' }, () => {
@@ -178,10 +229,13 @@ export default function App() {
     if (now - lastSent.current < 800) return
     lastSent.current = now
     const id = crypto.randomUUID()
-    setMessages((m) => [...m, { id, mine: true, text, lang }])
+    const partnerLang = room?.partnerLang
+    setMessages((m) => [...m, { id, mine: true, text, translated: null }])
     setDraft('')
     if (taRef.current) taRef.current.style.height = 'auto'
-    await chRef.current.send({ type: 'broadcast', event: 'msg', payload: { id, text, lang } })
+    const translated = await translate(text, lang, partnerLang)
+    if (translated) setMessages((m) => m.map((x) => (x.id === id ? { ...x, translated } : x)))
+    await chRef.current?.send({ type: 'broadcast', event: 'msg', payload: { id, text, translated, lang } })
   }
 
   if (!supabase) {
@@ -205,151 +259,4 @@ export default function App() {
             <span className="absolute inset-0 rounded-full bg-signal" style={{ animation: 'pulse-ring 1.8s ease-out .9s infinite' }} />
             <span className="absolute inset-4 grid place-items-center rounded-full bg-signal text-3xl">🌍</span>
           </div>
-          <h1 className="font-display text-3xl font-extrabold">Looking for someone from another country</h1>
-          <p className="mt-2 text-white/70">This can take a minute. Keep this page open.</p>
-          <button onClick={stopSearch} className="mt-8 rounded-full border border-white/30 px-6 py-3 font-medium hover:bg-white/10">
-            Cancel
-          </button>
-        </div>
-      </main>
-    )
-  }
-
-  /* ---------- Chat ---------- */
-  if (screen === 'chat' && room) {
-    return (
-      <main className="mx-auto flex h-dvh max-w-2xl flex-col bg-white shadow-xl">
-        <header className="flex items-center gap-3 border-b border-ink/10 bg-ink px-4 py-3 text-white">
-          <Flag code={room.partnerCountry} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-display text-lg font-semibold leading-tight">{countryName(room.partnerCountry)}</p>
-            <p className="truncate text-xs text-white/70">Chose this country · writes in {langName(room.partnerLang)}</p>
-          </div>
-          <button onClick={() => setReporting(true)} className="rounded-full border border-white/30 px-3 py-2 text-sm hover:bg-white/10">
-            Report
-          </button>
-          <button onClick={() => endChat(true)} className="rounded-full bg-signal px-5 py-2 text-sm font-bold text-ink hover:brightness-95">
-            Next
-          </button>
-        </header>
-
-        <div className="flex-1 space-y-2 overflow-y-auto bg-paper px-4 py-4">
-          <p className="mx-auto max-w-xs rounded-xl bg-white px-3 py-2 text-center text-xs text-ink/60">
-            Say hi! Messages are not saved. Auto-translation is coming next, so for now they show as written.
-          </p>
-          {messages.map((m) => (
-            <div key={m.id} className={m.mine ? 'flex justify-end' : 'flex justify-start'}>
-              <p className={'max-w-[80%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2 ' + (m.mine ? 'rounded-br-sm bg-royal text-white' : 'rounded-bl-sm bg-white text-ink shadow-sm')}>
-                {m.text}
-              </p>
-            </div>
-          ))}
-          {partnerLeft && (
-            <div className="rounded-xl bg-white p-4 text-center shadow-sm">
-              <p className="font-medium">The other person left.</p>
-              <button onClick={() => endChat(true)} className="mt-3 rounded-full bg-signal px-5 py-2 font-bold">Find someone new</button>
-            </div>
-          )}
-          <div ref={bottom} />
-        </div>
-
-        <form onSubmit={send} className="flex items-end gap-2 border-t border-ink/10 bg-white p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
-          <textarea
-            ref={taRef}
-            value={draft}
-            rows={1}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              e.target.style.height = 'auto'
-              e.target.style.height = Math.min(e.target.scrollHeight, 128) + 'px'
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(e) }
-            }}
-            maxLength={500}
-            disabled={partnerLeft}
-            placeholder="Write in your own language"
-            aria-label="Message"
-            className="min-w-0 flex-1 resize-none rounded-2xl border border-ink/20 px-4 py-3 outline-none focus:border-royal"
-          />
-          <button disabled={!draft.trim() || partnerLeft} className="rounded-full bg-royal px-6 py-3 font-bold text-white disabled:opacity-40">
-            Send
-          </button>
-        </form>
-
-        {reporting && (
-          <div className="fixed inset-0 z-10 grid place-items-end bg-ink/60 sm:place-items-center" onClick={() => setReporting(false)}>
-            <div className="w-full max-w-sm rounded-t-3xl bg-white p-5 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
-              <h2 className="font-display text-xl font-extrabold">Why are you reporting them?</h2>
-              <p className="mt-1 text-sm text-ink/60">They will be blocked and the chat ends.</p>
-              <div className="mt-4 space-y-2">
-                {REPORT_REASONS.map((r) => (
-                  <button key={r} onClick={() => report(r)} className="block w-full rounded-xl border border-ink/15 px-4 py-3 text-left hover:border-coral hover:text-coral">
-                    {r}
-                  </button>
-                ))}
-              </div>
-              <button onClick={() => setReporting(false)} className="mt-3 w-full py-2 text-sm text-ink/60">Cancel</button>
-            </div>
-          </div>
-        )}
-      </main>
-    )
-  }
-
-  /* ---------- Home ---------- */
-  const field = 'mt-1 w-full rounded-xl border border-ink/20 bg-white px-4 py-3 outline-none focus:border-royal'
-  return (
-    <main className="mx-auto grid min-h-dvh max-w-5xl items-center gap-10 px-5 py-10 md:grid-cols-2">
-      <section>
-        <h1 className="font-display text-5xl font-extrabold leading-[1.05] md:text-6xl">
-          Talk to someone in another country.
-        </h1>
-        <p className="mt-4 max-w-md text-lg text-ink/70">
-          You write in your language. They write in theirs. Press Start and meet someone new.
-        </p>
-        <div className="mt-8 hidden md:block" aria-hidden="true">
-          {GREETINGS.map((g) => (
-            <div key={g.text} className={`mb-3 flex w-fit items-center gap-2 rounded-2xl bg-white px-4 py-3 shadow-md ${g.rot} ${g.shift}`}>
-              <Flag code={g.code} />
-              <span className="font-display text-xl font-semibold">{g.text}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-3xl bg-white p-6 shadow-xl ring-1 ring-ink/5">
-        {notice && <p className="mb-4 rounded-xl bg-sea/20 p-3 text-sm">{notice}</p>}
-        {error && <p className="mb-4 rounded-xl bg-coral/15 p-3 text-sm text-coral">{error}</p>}
-
-        <label className="block text-sm font-medium">
-          I write in
-          <select value={lang} onChange={(e) => setLang(e.target.value)} className={field}>
-            {LANGS.map((l) => <option key={l} value={l}>{langName(l)}</option>)}
-          </select>
-        </label>
-
-        <label className="mt-4 block text-sm font-medium">
-          My country
-          <select value={country} onChange={(e) => setCountry(e.target.value)} className={field}>
-            {COUNTRIES.map((c) => <option key={c} value={c}>{countryName(c)}</option>)}
-          </select>
-        </label>
-
-        <label className="mt-5 flex items-start gap-3 text-sm">
-          <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} className="mt-1 h-5 w-5 accent-royal" />
-          <span>I am 18 or older and I will be respectful. Harassment and sexual content get you blocked.</span>
-        </label>
-
-        <button
-          onClick={startSearch}
-          disabled={!adult}
-          className="mt-6 w-full rounded-full bg-signal py-4 font-display text-xl font-extrabold text-ink shadow-md hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          Start
-        </button>
-        <p className="mt-3 text-center text-xs text-ink/50">No account needed. Messages are not stored.</p>
-      </section>
-    </main>
-  )
-}
+          <h1 className="font-display text-3xl font-extrabold">Looking for someone to chat with<
