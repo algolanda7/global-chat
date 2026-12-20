@@ -136,7 +136,7 @@ export default function App() {
       if (mine === token.current) {
         setError(String(e.message).includes('banned')
           ? 'This device was blocked after several reports.'
-          : "Couldn't connect. Check your internet and try Start again.")
+          : "Couldn't connect: " + (e.message || String(e)))
         setScreen('home')
       }
     }
