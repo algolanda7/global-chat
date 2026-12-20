@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>diag</title>
+<body style="font-family:sans-serif;padding:16px">
+<h2>Connection test</h2>
+<button id="b" style="font-size:20px;padding:12px 20px">Run test</button>
+<pre id="o" style="white-space:pre-wrap"></pre>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.js"></script>
+<script>
+const SB_URL = 'https://myhwfsfpbhhtfyydxqdp.supabase.co';
+const SB_KEY = 'sb_publishable_FNXfep0mF88Wvb4qzlr_zA_HHaGaNEf';
+const o = document.getElementById('o');
+const log = (t) => { o.textContent += t + '\n'; };
+document.getElementById('b').onclick = async () => {
+  o.textContent = '';
+  try {
+    const c = supabase.createClient(SB_URL, SB_KEY);
+    log('1) anonymous sign-in...');
+    const a = await c.auth.signInAnonymously();
+    if (a.error) { log('FAILED: ' + a.error.message); return; }
+    log('OK');
+    log('2) read rooms...');
+    const r = await c.from('rooms').select('id').is('ended_at', null);
+    log(r.error ? 'FAILED: ' + r.error.message : 'OK (' + r.data.length + ')');
+    log('3) find_match...');
+    const m = await c.rpc('find_match', { p_language: 'ar', p_country: 'OM', p_interests: [] });
+    log(m.error ? 'FAILED: ' + m.error.message : 'OK, result: ' + JSON.stringify(m.data));
+    await c.rpc('leave_queue');
+    log('done');
+  } catch (e) {
+    log('NETWORK ERROR: ' + e.message);
+  }
+};
+</script>
